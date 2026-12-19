@@ -1,0 +1,6 @@
+Test,H0,H1,Yön,İstatistik,p,alpha=0.01,alpha=0.05,alpha=0.1
+1) Tek örneklem ortalama t-testi,H₀: μ = 250,H₁: μ ≠ 250,Çift yönlü,1.1568,0.24782410636845098,Reddedilemez,Reddedilemez,Reddedilemez
+2) Tek örneklem oran z-testi,H₀: p = 0.06,H₁: p < 0.06,Tek yönlü (sol kuyruk),-1.4932,0.06768938656997597,Reddedilemez,Reddedilemez,Ret
+3) Bağımsız iki örneklem t-testi,"H₀: μ₁ = μ₂   (1 = SUV, 2 = Binek otomobil)",H₁: μ₁ > μ₂,Tek yönlü (sağ kuyruk),2.8253,0.0024715352245857636,Ret,Ret,Ret
+4) Bağımlı (eşleştirilmiş) t-testi,H₀: μ_d = 2.5,H₁: μ_d > 2.5,Tek yönlü (sağ kuyruk),3.4573,0.0002917710395926587,Ret,Ret,Ret
+5) İki örneklem oran z-testi,"H₀: p₁ = p₂   (1 = Binek otomobil, 2 = SUV)",H₁: p₁ ≠ p₂,Çift yönlü,6.5329,6.448952483140147e-11,Ret,Ret,Ret
