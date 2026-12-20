@@ -116,7 +116,7 @@ elif page == "2. Betimsel istatistikler":
                             default=[c for c in ["co2", "city", "highway", "engine_size"] if c in num_options],
                             format_func=lab)
     if chosen:
-        st.subheader("Betimsel istatistik tablosu (formüllerle elle hesaplandı)")
+        st.subheader("Betimsel istatistik tablosu")
         table = pd.DataFrame({lab(c): sc.describe(df[c]) for c in chosen})
         st.dataframe(table.map(fmt), width="stretch")
 
@@ -129,7 +129,7 @@ elif page == "2. Betimsel istatistikler":
             st.dataframe(chk.map(fmt), width="stretch")
 
         if len(chosen) >= 2:
-            st.subheader("Kovaryans matrisi (elle hesaplandı)")
+            st.subheader("Kovaryans matrisi")
             cov = pd.DataFrame([[sc.covariance(df[a], df[b]) for b in chosen] for a in chosen],
                                index=[lab(c) for c in chosen], columns=[lab(c) for c in chosen])
             st.dataframe(cov.map(fmt), width="stretch")
@@ -175,7 +175,7 @@ elif page == "3. Hipotez testleri":
     tails = ["two", "greater", "less"]
     tail_fmt = lambda t: sc.TAIL_TR[t]
 
-    with st.expander("Test parametreleri (varsayılanlar rapordaki sorulardır)", expanded=False):
+    with st.expander("Test parametreleri", expanded=False):
         cfg = {}
         if kind == "t1":
             num = ["co2", "city", "highway", "combined", "engine_size"]
@@ -280,7 +280,7 @@ elif page == "3. Hipotez testleri":
 # 4. Özet
 # ---------------------------------------------------------------------------
 else:
-    st.title("Özet: 5 test, 3 anlamlılık düzeyi (varsayılan parametrelerle)")
+    st.title("Özet: 5 test, 3 anlamlılık düzeyi")
     rows = []
     for k, out in hy.run_all(df).items():
         r = out["res"]
