@@ -31,14 +31,49 @@ VARIABLES = {
     "city": ("Şehir içi tüketim (L/100 km)", "Nicel (sürekli)"),
     "highway": ("Otoyol tüketimi (L/100 km)", "Nicel (sürekli)"),
     "combined": ("Karma tüketim (L/100 km)", "Nicel (sürekli)"),
-    "combined_mpg": ("Karma tüketim (mpg)", "Nicel (kesikli)"),
-    "co2": ("CO2 emisyonu (g/km)", "Nicel (kesikli/sürekli)"),
+    # DÜZELTME (PROJE_ANALIZI.md, 6.2 Madde 4): mpg ve CO2 fiziksel olarak sürekli büyüklüklerdir;
+    # tabloda yalnızca tam sayıya yuvarlandıkları için "kesikli" görünürler. Ölçüm kuramına uygun etiket:
+    "combined_mpg": ("Karma tüketim (mpg)", "Nicel (sürekli – tam sayıya yuvarlanmış)"),
+    "co2": ("CO2 emisyonu (g/km)", "Nicel (sürekli – tam sayıya yuvarlanmış)"),
     "co2_rating": ("CO2 puanı (1-10)", "Kategorik (sıralı)"),
     "smog_rating": ("Smog puanı (1-10)", "Kategorik (sıralı)"),
     # türetilmiş
     "transmission_group": ("Şanzıman grubu", "Kategorik (ikili) – türetilmiş"),
     "class_group": ("Araç grubu", "Kategorik (nominal) – türetilmiş"),
     "fuel_name": ("Yakıt adı", "Kategorik (nominal) – türetilmiş"),
+    # DÜZELTME (PROJE_ANALIZI.md, Orta Madde 3): prepare() içinde türetilen ve Test 4'ün
+    # (bağımlı t-testi) ana değişkeni olan fark serisi sözlükte tanımlı değildi. Bu yüzden
+    # arayüzdeki "Değişkenler ve türleri" tablosunda görünmüyor, app.py geçici bir
+    # VARIABLES.get(...) yamasına ihtiyaç duyuyor, run_all.py ise etiketini bulamıyordu.
+    # Eklenince variable_table(), app.py ve run_all.py etiketi doğrudan buradan alır.
+    "city_minus_highway": ("Şehir − otoyol farkı (L/100 km)", "Nicel (sürekli) – türetilmiş"),
+}
+
+# YENİ (açıklayıcı anlatım): Her değişkenin NE ÖLÇTÜĞÜNÜN günlük dille açıklaması.
+# Arayüzdeki "Değişkenler ve türleri" tablosunda ve hipotez testi ekranındaki
+# "Bu testte kullanılan değişkenler" tablosunda (hypotheses._variable_rows) gösterilir.
+DESCRIPTIONS = {
+    "model_year": "Aracın model yılı; bu veri setindeki tüm araçlar 2026 modeldir.",
+    "make": "Aracı üreten firma (ör. Toyota, Ford, BMW).",
+    "model": "Aracın model adı; donanım paketi ve çekiş bilgisini de içerir (ör. 4MATIC, AWD, 4X4).",
+    "vehicle_class": "Resmi araç sınıfı (ör. 'Sport utility vehicle: Small', 'Mid-size', 'Pickup truck: Standard').",
+    "engine_size": "Motorun silindir hacmi (litre). Büyük hacim genellikle daha güçlü ve daha çok yakıt tüketen motor demektir.",
+    "cylinders": "Motordaki silindir adedi (3, 4, 6, 8, 12 ...).",
+    "transmission": "Şanzıman kodu: A = otomatik, AM = otomatikleştirilmiş manuel, AS = seçmeli otomatik, "
+                    "AV = sürekli değişken (CVT), M = manuel; sondaki sayı vites sayısıdır.",
+    "fuel_type": "Yakıt kodu: X = normal benzin, Z = premium benzin, D = dizel, E = E85 etanol.",
+    "city": "Şehir içi sürüşte 100 km'de tüketilen yakıt (litre). Değer büyüdükçe araç daha çok yakıt tüketir.",
+    "highway": "Otoyol sürüşünde 100 km'de tüketilen yakıt (litre).",
+    "combined": "Karma tüketim: %55 şehir içi + %45 otoyol ağırlıklı ortalaması (L/100 km).",
+    "combined_mpg": "Karma tüketimin mil/galon karşılığı; L/100 km'nin tersine, değer büyüdükçe araç daha az yakıt tüketir.",
+    "co2": "Aracın 1 km yolda saldığı tahmini karbondioksit miktarı (gram). Yakıt tüketimiyle doğru orantılıdır.",
+    "co2_rating": "CO2 emisyonuna göre verilen puan: 1 = en kötü (en çok CO2), 10 = en iyi.",
+    "smog_rating": "Hava kirliliğine yol açan diğer egzoz gazlarına (NOx, partikül vb.) göre puan: 1 = en kötü, 10 = en iyi.",
+    "transmission_group": "Şanzıman kodundan türetildi: M ile başlayanlar 'Manuel', A ile başlayanlar 'Otomatik'.",
+    "class_group": "13 resmi araç sınıfı 4 ana gruba indirildi: SUV, Binek otomobil, Kamyonet (pickup), Diğer (minivan vb.).",
+    "fuel_name": "Yakıt kodunun Türkçe adı (X → Normal benzin, Z → Premium benzin, D → Dizel, E → Etanol (E85)).",
+    "city_minus_highway": "Her araç için şehir içi tüketim − otoyol tüketimi (L/100 km). Pozitif değer aracın "
+                          "şehir içinde daha çok yakıt tükettiğini gösterir.",
 }
 
 NUMERIC_COLS = ["engine_size", "cylinders", "city", "highway", "combined",
@@ -223,6 +258,7 @@ def variable_table(df):
     rows = []
     for col, (label, kind) in VARIABLES.items():
         if col in df.columns:
-            rows.append({"Sütun": col, "Açıklama": label, "Tür": kind,
+            # YENİ: "Anlamı" sütunu eklendi (DESCRIPTIONS) – değişkenin ne ölçtüğü günlük dille anlatılır
+            rows.append({"Sütun": col, "Açıklama": label, "Anlamı": DESCRIPTIONS.get(col, ""), "Tür": kind,
                          "Benzersiz değer": df[col].nunique()})
     return pd.DataFrame(rows)

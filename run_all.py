@@ -120,7 +120,10 @@ def descriptive_md(df, num, lab, cov):
             mask = (df[c] < o["alt_sinir"]) | (df[c] > o["ust_sinir"])
             cols = [x for x in ["make", "model", "vehicle_class", c] if x in df.columns]
             md.append("Aykırı değerli araçlar:\n")
-            md += _md_table(cols, df.loc[mask, cols].values.tolist())
+            # DÜZELTME (Küçük Madde 8): Tablo başlıkları ham İngilizce sütun adları (make | model |
+            # vehicle_class | co2) yerine data_prep.VARIABLES'taki Türkçe etiketlerle yazılır
+            # (Marka | Model | Araç sınıfı | CO2 emisyonu (g/km) ...).
+            md += _md_table([lab(x) for x in cols], df.loc[mask, cols].values.tolist())
             md.append("")
 
     md.append("\n### Kategorik değişkenler\n")
@@ -149,7 +152,11 @@ def main(path=dp.DEFAULT_PATH):
     df, report = dp.prepare(path)
     print(f"Veri: {report}")
 
-    num = [c for c in ["co2", "city", "highway", "combined", "engine_size", "cylinders"] if c in df.columns]
+    # DÜZELTME (Orta Madde 3): Test 4'ün ana değişkeni city_minus_highway listeye eklendi.
+    # Böylece betimsel_istatistikler.csv, kovaryans_matrisi.csv, B bölümündeki tablo/yorumlar
+    # ve hist_box_city_minus_highway.png grafiği bu fark serisi (26 aykırı değer) için de üretilir.
+    num = [c for c in ["co2", "city", "highway", "combined", "engine_size", "cylinders",
+                       "city_minus_highway"] if c in df.columns]
     lab = lambda c: dp.VARIABLES[c][0]
     desc = pd.DataFrame({lab(c): sc.describe(df[c]) for c in num})
     desc.to_csv(os.path.join(OUT, "betimsel_istatistikler.csv"))
@@ -168,33 +175,73 @@ def main(path=dp.DEFAULT_PATH):
     md += descriptive_md(df, num, lab, cov)
     md.append("\n## C. Hipotez testi sonuçları\n")
     summary = []
-    for k, out in hy.run_all(df).items():
+    # Test sonuçları bir değişkende saklanır; aynı sonuçlar D bölümündeki karşılaştırmalı
+    # α analizinde tekrar hesaplanmadan kullanılır.
+    results = hy.run_all(df)
+    for k, out in results.items():
         r = out["res"]
         save(pl.distribution_plot(r, 0.05), f"dagilim_{k}.png")
         save(pl.assumption_plot(out["plot_data"]), f"varsayim_{k}.png")
         # Testler artık "C. Hipotez testi sonuçları" bölümünün alt başlığı olduğu için ## yerine ### kullanıldı
+        # YENİ (açıklayıcı anlatım): Araştırma sorusu alıntı bloğu (>) içinde öne çıkarılır; ardından
+        # testte kullanılan değişkenlerin anlamları tablosu, hipotezlerin günlük dille anlatımı ve
+        # test yönünün açıklaması gelir (önceden soru ve hipotezler tek satırdı).
         md += [f"\n### {hy.TEST_NAMES[k]}\n",
-               f"**1. Araştırma sorusu:** {out['question']}\n",
-               f"**2. Hipotezler:** {out['h0']} ;  {out['h1']}\n",
-               f"**3. Yön:** {out['tail_text']}\n",
+               f"**1. Araştırma sorusu**\n\n> **{out['question']}**\n",
+               "**Bu testte kullanılan değişkenler ve anlamları:**\n"] + _md_table(
+               ["Değişken", "Anlamı", "Türü", "Testteki rolü"],
+               [list(row.values()) for row in out["variables"]]) + [
+               "\n**2. Hipotezler**\n",
+               f"- **H₀ (sıfır hipotezi):** `{out['h0']}` – günlük dille: *{out['h0_text']}.*",
+               f"- **H₁ (alternatif hipotez):** `{out['h1']}` – günlük dille: *{out['h1_text']}.*\n",
+               f"**3. Yön:** {out['tail_text']}. {hy.TAIL_EXPLAIN[r['tail']]}\n",
                f"**4. Test ve gerekçe:** {r['test']} – {out['why']}\n",
                "**5. Varsayımlar:**\n"] + [f"- {a}: {b}" for a, b in out["assumptions"]] + [
-               "\n**6. Anlamlılık düzeyi:** α = 0,05 (ayrıca 0,01 ve 0,10)\n",
-               f"**7. Test istatistiği:** `{r['formula']}`\n"] + [
-               f"- {n} = {v:.6g}" if isinstance(v, float) else f"- {n} = {v}" for n, v in r["details"].items()] + [
+               # DÜZELTME (Orta Madde 4): varsayim_{k}.png diske kaydediliyor ama rapora hiç
+               # eklenmiyordu (Test 3'ün iki gruplu kutu grafiği, Test 4'ün fark histogramı,
+               # Test 5'in oran grafiği raporda görünmüyordu). Varsayımların hemen altına gömüldü.
+               f"\n![varsayım](grafikler/varsayim_{k}.png)\n",
+               "\n**6. Anlamlılık düzeyi:** α = 0,05 (ayrıca 0,01 ve 0,10). α, H₀ doğruyken onu yanlışlıkla "
+               "reddetme olasılığıdır (I. tip hata).\n",
+               f"**7. Test istatistiği:** `{r['formula']}`\n",
+               # YENİ: Formüldeki semboller artık "- n = 613" listesi yerine anlamlarıyla birlikte tabloda
+               "**Formüldeki semboller ve anlamları:**\n"] + _md_table(
+               ["Sembol", "Anlamı", "Değer"], [list(row.values()) for row in out["symbols"]]) + [
                f"\n**{'t' if r['dist']=='t' else 'z'} = {r['stat']:.4f}**\n",
-               f"**9. p-değeri:** {r['p']:.6g}\n",
-               "**8 & 10. Kritik değerler, ret bölgeleri ve kararlar:**\n",
-               "| α | Ret bölgesi | Kritik değer kararı | p-değeri kararı |",
-               "|---|---|---|---|"] + [
-               f"| {a['α']} | {a['Ret bölgesi']} | {a['Kritik değer kararı']} | {a['p-değeri kararı']} |"
+               # DÜZELTME (PROJE_ANALIZI.md, Küçük Madde 8): Önceden 9. adım (p-değeri) 8. adımdan önce
+               # yazılıyor, 8 ve 10 tek tabloda birleşiyor ve "Kritik değer(ler)" sütunu eksik kalıyordu.
+               # Adımlar artık yönergedeki sırayla (8 → 9 → 10) ayrı ayrı yazılır:
+               #   8: her α için kritik değer(ler) ve ret bölgesi (alpha_table'daki "Kritik değer(ler)" eklendi),
+               "**8. Kritik değerler ve ret bölgeleri:**\n",
+               "| α | Kritik değer(ler) | Ret bölgesi |",
+               "|---|---|---|"] + [
+               f"| {a['α']} | {a['Kritik değer(ler)']} | {a['Ret bölgesi']} |"
+               for a in r["alpha_table"]] + [
+               #   9: p-değeri; ham {:.6g} yerine arayüzle aynı biçimi veren sc.fmt_p() kullanıldı,
+               f"\n**9. p-değeri:** {sc.fmt_p(r['p'])}\n",
+               # Teorik dağılım grafiği (ret bölgesi + test istatistiği + p alanı), arayüzde olduğu gibi
+               # 8 ve 9. adımların hemen ardından gösterilir (önceden raporun en sonundaydı).
+               f"\n![dağılım](grafikler/dagilim_{k}.png)\n",
+               #  10: iki yöntemle (kritik değer ve p-değeri) verilen kararlar.
+               "**10. Kararlar (kritik değer ve p-değeri yöntemleri):**\n",
+               "| α | Kritik değer kararı | p-değeri kararı |",
+               "|---|---|---|"] + [
+               f"| {a['α']} | {a['Kritik değer kararı']} | {a['p-değeri kararı']} |"
                for a in r["alpha_table"]] + [
                "\n**Kütüphane doğrulaması:**\n",
                "| Yöntem | İstatistik | p |", "|---|---|---|"] + [
+               # Not: Doğrulama tablosunda bilerek 6 anlamlı basamak (.6g) korunur; amaç elle hesap ile
+               # kütüphane sonucunun basamak basamak aynı olduğunu göstermektir (fmt_p daha az basamak verir).
                f"| {m} | {s:.6f} | {p:.6g} |" for m, s, p in
                zip(out["verify"]["Yöntem"], out["verify"]["Test istatistiği"], out["verify"]["p-değeri"])] + [
-               "\n**11. Yorum:**\n"] + [f"- {line}" for line in out["interpretation"]] + [
-               f"\n![dağılım](grafikler/dagilim_{k}.png)\n"]
+               # YENİ (açıklayıcı anlatım): 11. adım önce soruyu tekrarlar ve EVET / HAYIR yanıtını
+               # kalın bir alıntı bloğunda verir (hy.conclusion); ayrıntılı yorum maddeleri bunun altındadır.
+               "\n**11. Sonuç ve yorum**\n",
+               f"> **Soru:** {out['question']}  ",
+               f"> **Yanıt: {out['conclusion']['headline']}**  ",
+               f"> {out['conclusion']['text']}  ",
+               f"> **Sayısal özet:** {out['conclusion']['effect']}\n",
+               "**Ayrıntılı yorum:**\n"] + [f"- {line}" for line in out["interpretation"]]
         row = {"Test": hy.TEST_NAMES[k], "H0": out["h0"], "H1": out["h1"], "Yön": out["tail_text"],
                "İstatistik": round(r["stat"], 4), "p": r["p"]}
         for a in r["alpha_table"]:
@@ -202,6 +249,16 @@ def main(path=dp.DEFAULT_PATH):
         summary.append(row)
         print(f"{hy.TEST_NAMES[k]}: stat={r['stat']:.4f}, p={r['p']:.4g}, "
               f"kütüphane farkı={out['verify']['fark_stat']:.1e}")
+
+    # DÜZELTME (Orta Madde 5 / Yönerge Bölüm 7): Özet tablo daha önce yalnızca ozet.csv'ye
+    # yazılıyordu; 5 testi α = 0,01 / 0,05 / 0,10 düzeylerinde bir arada karşılaştıran bir
+    # bölüm raporda yoktu. hy.alpha_comparison() ortak fonksiyonu (app.py 4. sayfası da aynı
+    # fonksiyonu kullanır) özet tabloyu ve karşılaştırmalı yorumu üretir; burada Markdown'a dökülür.
+    cmp_rows, cmp_lines = hy.alpha_comparison(results)
+    md.append("\n## D. Karşılaştırmalı analiz: α = 0,01 / 0,05 / 0,10\n")
+    md += _md_table(list(cmp_rows[0].keys()), [list(r.values()) for r in cmp_rows])
+    md.append("")
+    md += [f"- {line}" for line in cmp_lines]
 
     with open(os.path.join(OUT, "test_sonuclari.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md))
