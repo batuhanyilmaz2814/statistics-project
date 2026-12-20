@@ -61,6 +61,79 @@ def _cmp_word(tail):
 
 
 # ---------------------------------------------------------------------------
+# Aykırı değer kontrolü ve duyarlılık analizi
+# ---------------------------------------------------------------------------
+# DÜZELTME (PROJE_ANALIZI.md, Kritik Madde 2 / Yönerge Bölüm 12, Madde 3):
+# Yönerge, normallik varsayımı değerlendirilirken örneklem büyüklüğü, çarpıklık
+# ve MLT'nin yanında AYKIRI DEĞERLERİN de dikkate alınmasını istiyor. Önceki
+# sürümde varsayımlar bölümünde aykırı değerlerden hiç söz edilmiyordu.
+# Bu fonksiyon t1, t2 ve tp testlerinin varsayım listesine "Aykırı değerler"
+# maddesini ekler. Yaptıkları:
+#   1) sc.outliers_iqr() ile (kendi yazdığımız IQR yöntemi: Q1 − 1.5·IQR ve
+#      Q3 + 1.5·IQR sınırları) her gruptaki aykırı değerleri ve oranlarını bulur,
+#   2) sc.mean() ile ortalamanın aykırı değerler varken ve yokken aldığı değeri
+#      karşılaştırır (ortalama aykırı değerlerden ne kadar etkileniyor?),
+#   3) DUYARLILIK ANALİZİ: aynı testi aykırı değerler çıkarılmış veriyle yeniden
+#      çalıştırır ve α = 0,01 / 0,05 / 0,10 kararlarının değişip değişmediğine bakar.
+#      Böylece "aykırı değerler test sonucunu etkiliyor mu?" sorusu sayısal
+#      olarak yanıtlanır.
+# Aykırı değerler veriden SİLİNMEZ; çünkü bunlar veri hatası değil, gerçek
+# (ör. V8/V12 motorlu) araç konfigürasyonlarıdır. Ana analiz tüm veriyle yapılır,
+# temizlenmiş veriyle yapılan test yalnızca karşılaştırma amaçlıdır.
+def _outlier_check(groups, names, rerun, res):
+    """
+    groups : numpy dizilerinden oluşan liste (t1/tp için 1, t2 için 2 grup)
+    names  : her grubun rapordaki adı ("" ise ad yazılmaz)
+    rerun  : maskeler listesini alıp testi aykırı değerler hariç yeniden
+             çalıştıran fonksiyon (lambda); sonuç sözlüğü döndürür
+    res    : tüm veriyle elde edilen asıl test sonucu
+    Dönüş  : ("Aykırı değerler", açıklama metni) – assumptions listesine eklenir
+    """
+    parts, masks, total = [], [], 0
+    for arr, nm in zip(groups, names):
+        # IQR sınırları ve aykırı değer listesi stats_core'daki elle yazılmış fonksiyondan gelir
+        o = sc.outliers_iqr(arr)
+        lo, hi = o["alt_sinir"], o["ust_sinir"]
+        k = len(o["aykiri_degerler"])
+        total += k
+        # numpy mantıksal maske: sınırlar İÇİNDE kalan (aykırı olmayan) gözlemler True
+        m = (arr >= lo) & (arr <= hi)
+        masks.append(m)
+        pre = f"{nm}: " if nm else ""
+        txt = f"{pre}IQR yöntemiyle [{lo:.2f}, {hi:.2f}] aralığı dışında {k} aykırı değer (%{100 * k / len(arr):.1f})"
+        if k:
+            # Ortalamanın aykırı değerlerle / aykırı değerler olmadan karşılaştırılması
+            txt += f", ortalama bunlarla {sc.mean(arr):.3f}, bunlar olmadan {sc.mean(arr[m]):.3f}"
+        parts.append(txt)
+    text = "; ".join(parts) + ". "
+
+    if total == 0:
+        return ("Aykırı değerler", text + "Uç gözlem bulunmadığından test sonucunu bozacak bir etki yoktur.")
+
+    # Duyarlılık analizi: test aykırı değerler hariç tutularak yeniden hesaplanır
+    r2 = rerun(masks)
+    # Her α düzeyi için ret kararını sözlüğe çevir: {0.01: True/False, ...}
+    dec = lambda r: {row["α"]: row["reject"] for row in r["alpha_table"]}
+    d_all, d_clean = dec(res), dec(r2)
+    changed = [a for a in sc.ALPHAS if d_all[a] != d_clean[a]]
+    big = min(len(g) for g in groups) >= 30  # MLT için örneklem(ler) yeterince büyük mü?
+
+    text += (f"Duyarlılık analizi: aykırı değerler çıkarılarak test tekrarlandığında test istatistiği "
+             f"{res['stat']:.4f} → {r2['stat']:.4f}, p-değeri {sc.fmt_p(res['p'])} → {sc.fmt_p(r2['p'])} olmaktadır. ")
+    if not changed:
+        text += ("Üç anlamlılık düzeyinde de (0,01 / 0,05 / 0,10) karar DEĞİŞMEMEKTEDİR; sonuç aykırı değerlere "
+                 "karşı dayanıklıdır. "
+                 + ("Örneklem büyük olduğundan (n ≥ 30) MLT gereği örneklem ortalamasının dağılımı aykırı "
+                    "değerlere rağmen yaklaşık normaldir. " if big else "")
+                 + "Aykırı değerler veri hatası değil gerçek araç konfigürasyonları olduğundan veriden çıkarılmamıştır.")
+    else:
+        text += (f"α = {', '.join(str(a) for a in changed)} düzeyinde karar DEĞİŞMEKTEDİR; sonuç aykırı değerlere "
+                 "duyarlıdır ve bu düzeydeki karar dikkatle yorumlanmalıdır. Aykırı değerler gerçek gözlemler "
+                 "olduğundan ana analizde tutulmuştur.")
+    return ("Aykırı değerler", text)
+
+
+# ---------------------------------------------------------------------------
 # Kütüphane ile doğrulama
 # ---------------------------------------------------------------------------
 def _verify(kind, data, cfg, res):
@@ -118,6 +191,10 @@ def run(kind, df, cfg=None):
             ("Normallik", f"n = {len(x)} ≥ 30; çarpıklık = {sk:.3f} ({sc.skew_comment(sk)}). "
                           "Merkezi Limit Teoremi gereği örneklem ortalamasının dağılımı yaklaşık normaldir."),
             ("Ölçek", "Değişken oransal ölçekte nicel bir değişkendir."),
+            # DÜZELTME (Kritik Madde 2): Normallik değerlendirmesine aykırı değer analizi eklendi.
+            # lambda, maskelenmiş (aykırı değerleri çıkarılmış) x ile aynı tek örneklem t-testini
+            # (sc.one_sample_t) aynı μ₀ ve yönle yeniden çalıştırır.
+            _outlier_check([x], [""], lambda ms: sc.one_sample_t(x[ms[0]], cfg["mu0"], tail), res),
         ]
         out["plot_data"] = ("hist", x, v)
         data = {"x": x}
@@ -175,6 +252,11 @@ def run(kind, df, cfg=None):
                                               if f["p"] >= 0.05 else "varyanslar eşit değil → Welch t-testi.")
                                            + ("" if cfg["var_mode"] == "auto" else
                                               f" (Kullanıcı seçimi: {'havuzlanmış' if eq else 'Welch'})")),
+            # DÜZELTME (Kritik Madde 2): Aykırı değerler HER GRUP İÇİN AYRI ayrı (kendi Q1/Q3
+            # sınırlarıyla) bulunur. lambda, iki grubu da aykırı değerlerden arındırıp bağımsız
+            # iki örneklem t-testini (sc.two_sample_t) aynı varyans seçimiyle (eq) yeniden çalıştırır.
+            _outlier_check([x1, x2], [cfg["g1"], cfg["g2"]],
+                           lambda ms: sc.two_sample_t(x1[ms[0]], x2[ms[1]], tail, equal_var=eq), res),
         ]
         out["plot_data"] = ("box2", (x1, x2), (cfg["g1"], cfg["g2"], label(cfg["var"])))
         data = {"x1": x1, "x2": x2}
@@ -198,6 +280,11 @@ def run(kind, df, cfg=None):
             ("Eşleştirilmiş gözlemler", "Her araç için iki ölçüm vardır; çiftler birbirinden bağımsızdır."),
             ("Farkların normalliği", f"n = {len(d)}; farkların çarpıklığı = {sk:.3f} ({sc.skew_comment(sk)}). "
                                      "n ≥ 30 olduğundan MLT gereği d̄ yaklaşık normal dağılır."),
+            # DÜZELTME (Kritik Madde 2): Eşleştirilmiş testte normallik varsayımı FARKLAR (dᵢ)
+            # üzerinedir; bu yüzden aykırı değerler d dizisinde aranır (bu veri setinde 26 adet).
+            # d, x ve y ile aynı sırada olduğundan aynı maske x ve y'ye uygulanarak çiftler
+            # bozulmadan sc.paired_t yeniden çalıştırılır.
+            _outlier_check([d], [""], lambda ms: sc.paired_t(x[ms[0]], y[ms[0]], cfg["d0"], tail), res),
         ]
         out["plot_data"] = ("hist", d, f"Fark: {lx} − {ly}")
         data = {"x": x, "y": y}
