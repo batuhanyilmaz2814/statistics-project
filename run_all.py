@@ -30,6 +30,120 @@ def save(fig, name):
     plt.close(fig)
 
 
+# ---------------------------------------------------------------------------
+# DÜZELTME (PROJE_ANALIZI.md, Kritik Madde 3 / Yönerge Bölüm 4):
+# Önceki sürümde test_sonuclari.md yalnızca hipotez testlerini içeriyordu;
+# veri ön işleme özeti, betimsel istatistik / grafik yorumları ve
+# Mercedes-Benz S 580 CO2 tutarsızlık bulgusu bu dosyada yer almıyordu
+# (bunlar sadece Streamlit arayüzünde vardı). Aşağıdaki iki fonksiyon bu
+# bölümleri Markdown satırları olarak üretir; main() bunları hipotez
+# testlerinden önce rapora ekler.
+# ---------------------------------------------------------------------------
+def _md_table(header, rows):
+    """Basit Markdown tablo üreticisi.
+    pandas.DataFrame.to_markdown() ek 'tabulate' paketine ihtiyaç duyduğu için
+    kullanılmadı; tablo satırları '|' ile elle birleştirilir."""
+    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    lines += ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]
+    return lines
+
+
+def preprocessing_md(df, report):
+    """A bölümü: Veri ön işleme özeti (ham/temiz satır sayıları, türetilmiş
+    değişkenler ve fiziksel CO2 tutarlılık kontrolü sonuçları)."""
+    md = ["\n## A. Veri ön işleme özeti\n",
+          f"Kaynak: Natural Resources Canada – 2026 Fuel Consumption Ratings ({dp.DATA_URL})\n"]
+    # dp.prepare() fonksiyonunun döndürdüğü 'report' sözlüğündeki sayaçlar tabloya dökülür
+    md += _md_table(["Adım", "Satır sayısı"], [
+        ("Ham satır", report["ham_satir"]),
+        ("Eksik temel ölçüm nedeniyle atılan", report["eksik_atilan"]),
+        ("Birebir tekrar nedeniyle atılan", report["tekrar_atilan"]),
+        ("Temiz analiz gözlem sayısı (n)", report["temiz_satir"]),
+    ])
+    md += ["\nUygulanan adımlar: başlıkların standart adlara eşlenmesi, metin alanlarındaki boşlukların "
+           "temizlenmesi, sayısal sütunların sayıya çevrilmesi, eksik ölçümlü satırların ve tekrarların "
+           "atılması, türetilmiş değişkenlerin oluşturulması.\n",
+           "\n### Türetilmiş değişkenler\n"]
+    # Türetilmiş kategorik değişkenlerin frekans ve yüzdeleri (value_counts yalnızca sayma işlemidir)
+    for c in ["transmission_group", "class_group", "fuel_name"]:
+        counts = df[c].value_counts()
+        md.append(f"**{dp.VARIABLES[c][0]}** ({dp.VARIABLES[c][1]}): "
+                  + ", ".join(f"{k} = {v} (%{100 * v / len(df):.2f})" for k, v in counts.items()) + "\n")
+    md.append("**Şehir − otoyol farkı** (city_minus_highway): her araç için d = şehir içi − otoyol "
+              "tüketimi (L/100 km); bağımlı örneklem t-testinde kullanılır.\n")
+
+    # Fiziksel tutarlılık kontrolü: CO2 (g/km) / karma tüketim (L/100 km) oranı benzin/dizelde ≈ 23–27
+    md.append("\n### Fiziksel tutarlılık kontrolü (CO2 / karma tüketim)\n")
+    bad = report.get("tutarsiz_co2", [])
+    if bad:
+        md.append("Benzin ve dizelde CO2 (g/km) ≈ 23–27 × karma tüketim (L/100 km) beklenir; oranı [20, 30] "
+                  "aralığı dışında kalan satırlar (E85 hariç):\n")
+        md += _md_table(["Marka", "Model", "Yakıt", "Karma (L/100 km)", "CO2 (g/km)", "Oran"],
+                        [(r.get("make", ""), r.get("model", ""), r["fuel_type"], r["combined"], r["co2"],
+                          f"{r['co2'] / r['combined']:.2f}") for r in bad])
+        md.append("\nBu satır(lar) olası veri giriş hatasıdır (ör. 280 yerine 208 yazılması). Resmi veriyi keyfi "
+                  "olarak değiştirmemek için satır silinmemiş, yalnızca raporlanmıştır.\n")
+    else:
+        md.append("Tüm satırlar beklenen oran aralığındadır; tutarsızlık bulunmadı.\n")
+    return md
+
+
+def descriptive_md(df, num, lab, cov):
+    """B bölümü: Her nicel değişken için betimsel istatistik tablosu, histogram /
+    kutu grafiği yorumu (simetri-çarpıklık, aykırı değerler) ve aykırı değerli
+    araçların listesi; kategorik değişkenler ve kovaryans yorumu.
+    Tüm sayılar stats_core (sc) içindeki elle yazılmış fonksiyonlardan gelir."""
+    md = ["\n## B. Betimsel istatistikler ve dağılım yorumları\n"]
+    stats = {c: sc.describe(df[c]) for c in num}  # elle kodlanan betimsel istatistikler
+    keys = ["n", "Ortalama", "Medyan", "Varyans", "Std. sapma", "Minimum", "Q1", "Q3", "Maksimum",
+            "IQR", "Aykırı değer sayısı", "Çarpıklık"]
+    md += _md_table(["İstatistik"] + [lab(c) for c in num],
+                    [[k] + [f"{stats[c][k]:.3f}" if isinstance(stats[c][k], float) else stats[c][k]
+                            for c in num] for k in keys])
+
+    md.append("\n### Histogram ve kutu grafiği yorumları\n")
+    for c in num:
+        d = stats[c]
+        o = sc.outliers_iqr(df[c])
+        # Ortalama–medyan yakınlığı: fark std. sapmanın %10'undan küçükse "yakın" kabul edilir
+        # (app.py'deki arayüz yorumuyla aynı kural kullanıldı, iki çıktı tutarlı olsun diye).
+        close = abs(d["Ortalama"] - d["Medyan"]) < 0.1 * d["Std. sapma"]
+        md.append(f"\n#### {lab(c)}\n")
+        md.append(f"![{c}](grafikler/hist_box_{c}.png)\n")
+        md.append(f"Ortalama ({d['Ortalama']:.2f}) ile medyan ({d['Medyan']:.2f}) "
+                  f"{'birbirine yakındır' if close else 'arasında belirgin fark vardır'}; çarpıklık "
+                  f"{d['Çarpıklık']:.3f} olduğundan dağılım **{sc.skew_comment(d['Çarpıklık'])}**. "
+                  f"IQR = {d['IQR']:.2f}; [{o['alt_sinir']:.2f}, {o['ust_sinir']:.2f}] aralığı dışında "
+                  f"**{len(o['aykiri_degerler'])} aykırı değer** tespit edildi.\n")
+        if o["aykiri_degerler"]:
+            # Aykırı değerli araçlar: IQR sınırları dışındaki satırlar pandas maskesiyle seçilir
+            mask = (df[c] < o["alt_sinir"]) | (df[c] > o["ust_sinir"])
+            cols = [x for x in ["make", "model", "vehicle_class", c] if x in df.columns]
+            md.append("Aykırı değerli araçlar:\n")
+            md += _md_table(cols, df.loc[mask, cols].values.tolist())
+            md.append("")
+
+    md.append("\n### Kategorik değişkenler\n")
+    for c in ["class_group", "transmission_group", "fuel_name", "vehicle_class"]:
+        counts = df[c].value_counts()
+        md.append(f"**{lab(c)}** – en sık kategori: {counts.index[0]} ({counts.iloc[0]}, "
+                  f"%{100 * counts.iloc[0] / len(df):.2f}); {len(counts)} farklı kategori.\n")
+        md.append(f"![{c}](grafikler/kategorik_{c}.png)\n")
+
+    # Kovaryans yorumu: işaret ilişkinin yönünü verir; büyüklük birime bağlı olduğundan
+    # gücü karşılaştırmak için sc.correlation() ile korelasyon katsayısı da yazılır.
+    md.append("\n### Kovaryans matrisi yorumu\n")
+    md.append("Kovaryansın işareti doğrusal ilişkinin yönünü gösterir; büyüklüğü değişkenlerin birimine "
+              "bağlı olduğundan ilişkinin gücü korelasyon katsayısı (r) ile değerlendirilmiştir.\n")
+    for i, a in enumerate(num):
+        for b in num[i + 1:]:
+            r = sc.correlation(df[a], df[b])
+            md.append(f"- {lab(a)} – {lab(b)}: Cov = {cov.loc[lab(a), lab(b)]:+.3f}, r = {r:+.3f} "
+                      f"({'pozitif' if r > 0 else 'negatif'}, "
+                      f"{'güçlü' if abs(r) >= 0.7 else 'orta' if abs(r) >= 0.4 else 'zayıf'} doğrusal ilişki)")
+    return md
+
+
 def main(path=dp.DEFAULT_PATH):
     os.makedirs(FIG, exist_ok=True)
     df, report = dp.prepare(path)
@@ -47,13 +161,19 @@ def main(path=dp.DEFAULT_PATH):
     for c in ["class_group", "transmission_group", "fuel_name", "vehicle_class"]:
         save(pl.cat_bar(df[c].value_counts(), f"{lab(c)} – frekans dağılımı"), f"kategorik_{c}.png")
 
-    md = ["# Hipotez testi sonuçları\n", f"Gözlem sayısı: {len(df)}\n"]
+    # DÜZELTME (Kritik Madde 3): Rapor artık A (ön işleme) ve B (betimsel istatistik ve
+    # dağılım yorumları) bölümleriyle başlıyor, hipotez testleri C bölümü olarak geliyor.
+    md = ["# Analiz sonuçları\n", f"Gözlem sayısı: {len(df)}\n"]
+    md += preprocessing_md(df, report)
+    md += descriptive_md(df, num, lab, cov)
+    md.append("\n## C. Hipotez testi sonuçları\n")
     summary = []
     for k, out in hy.run_all(df).items():
         r = out["res"]
         save(pl.distribution_plot(r, 0.05), f"dagilim_{k}.png")
         save(pl.assumption_plot(out["plot_data"]), f"varsayim_{k}.png")
-        md += [f"\n## {hy.TEST_NAMES[k]}\n",
+        # Testler artık "C. Hipotez testi sonuçları" bölümünün alt başlığı olduğu için ## yerine ### kullanıldı
+        md += [f"\n### {hy.TEST_NAMES[k]}\n",
                f"**1. Araştırma sorusu:** {out['question']}\n",
                f"**2. Hipotezler:** {out['h0']} ;  {out['h1']}\n",
                f"**3. Yön:** {out['tail_text']}\n",
