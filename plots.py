@@ -21,8 +21,14 @@ def hist_box(values, title):
     v = v[~np.isnan(v)]
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 3.6), gridspec_kw={"width_ratios": [1.6, 1]})
     ax1.hist(v, bins="auto", color=BLUE, alpha=0.75, edgecolor="white")
-    ax1.axvline(v.mean(), color=RED, lw=2, label=f"Ortalama = {v.mean():.2f}")
-    ax1.axvline(np.median(v), color=DARK, lw=2, ls="--", label=f"Medyan = {np.median(v):.2f}")
+    # DÜZELTME (PROJE_ANALIZI.md, Küçük Madde 9): Ortalama ve medyan çizgileri önceden numpy'nin
+    # hazır fonksiyonlarıyla (v.mean(), np.median(v)) hesaplanıyordu. "Tüm istatistikler elle
+    # yazılmış modülden gelir" bütünlüğü için stats_core'daki kendi fonksiyonlarımız kullanıldı
+    # (sc.mean: toplam / n, sc.median: doğrusal interpolasyonlu 0,5 çeyreği). Değerler bir kez
+    # hesaplanıp hem çizgide hem etikette kullanılır.
+    m, med = sc.mean(v), sc.median(v)
+    ax1.axvline(m, color=RED, lw=2, label=f"Ortalama = {m:.2f}")
+    ax1.axvline(med, color=DARK, lw=2, ls="--", label=f"Medyan = {med:.2f}")
     ax1.set_title(f"Histogram – {title}")
     ax1.set_ylabel("Frekans")
     ax1.legend(fontsize=8)

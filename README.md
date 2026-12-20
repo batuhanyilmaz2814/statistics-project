@@ -17,7 +17,7 @@ pip install -r requirements.txt
 Yukarıdaki linkten **my2026-fuel-consumption-ratings.csv** dosyasını indirin ve şu konuma koyun:
 
 ```
-blm2011_proje/data/my2026-fuel-consumption-ratings.csv
+data/my2026-fuel-consumption-ratings.csv
 ```
 
 (Paketteki `data/` klasöründe dosya zaten bulunmaktadır.)

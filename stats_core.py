@@ -97,8 +97,17 @@ def skewness(x):
     """Düzeltilmiş örneklem çarpıklığı (Fisher-Pearson, pandas .skew() ile aynı)"""
     x = _clean(x)
     n = len(x)
+    # DÜZELTME (PROJE_ANALIZI.md, Arayüz Madde 1 – Durum B): n ≤ 2 iken düzeltme çarpanındaki
+    # (n − 2) paydası sıfır olur. Bir grubun tüm değerleri aynıysa (ör. 16 dizel aracın hepsinin
+    # motor hacmi 3.0 L) m2 = 0 olur ve m3 / m2^1.5 = 0 / 0 sıfıra bölme hatası verirdi.
+    # Bu durumlarda dağılımda yayılım olmadığından çarpıklık tanımsızdır; pandas'ın da yaptığı
+    # gibi hata vermek yerine 0.0 (asimetri yok) döndürülür.
+    if n <= 2:
+        return 0.0
     m = sum(x) / n
     m2 = sum((xi - m) ** 2 for xi in x) / n
+    if m2 == 0:
+        return 0.0
     m3 = sum((xi - m) ** 3 for xi in x) / n
     g1 = m3 / (m2 ** 1.5)
     return math.sqrt(n * (n - 1)) / (n - 2) * g1
@@ -251,6 +260,18 @@ def f_test_variances(x1, x2):
     """Varyans eşitliği için F testi (çift yönlü): F = s1² / s2² (büyük/küçük)"""
     v1, v2 = variance(x1), variance(x2)
     n1, n2 = len(_clean(x1)), len(_clean(x2))
+    # DÜZELTME (Arayüz Madde 1 – Durum B): Gruplardan birinin varyansı 0 ise F = v_büyük / 0
+    # sıfıra bölme hatası verirdi. Bir grupta hiç yayılım yokken diğerinde varsa varyanslar
+    # açıkça eşit değildir: F = ∞ ve p = 0 döndürülür; böylece "auto" modunda Welch t-testi
+    # seçilir (Welch, tek grubun varyansı 0 olsa da hesaplanabilir). İki varyans birden 0 ise
+    # karşılaştırılacak yayılım yoktur; F = 1 (eşit) kabul edilir, bu durum hypotheses.run()
+    # içinde ayrıca "test uygulanamaz" uyarısıyla yakalanır.
+    if v1 == 0 and v2 == 0:
+        return {"F": 1.0, "df1": n1 - 1, "df2": n2 - 1, "p": 1.0}
+    if v1 == 0 or v2 == 0:
+        # Pay her zaman varyansı sıfırdan büyük olan grubun serbestlik derecesidir
+        d1, d2 = (n1 - 1, n2 - 1) if v2 == 0 else (n2 - 1, n1 - 1)
+        return {"F": math.inf, "df1": d1, "df2": d2, "p": 0.0}
     if v1 >= v2:
         F, d1, d2 = v1 / v2, n1 - 1, n2 - 1
     else:
